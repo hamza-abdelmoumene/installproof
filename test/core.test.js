@@ -107,6 +107,12 @@ test('public reports escape HTML and distinguish illustrative data', () => {
   assert.match(renderHtml(demo), /Illustrative data/);
   assert.match(renderHtml(demo), /aria-labelledby="routes-heading"/);
   assert.match(renderHtml(demo), /Check environment: Linux x86-64/);
+  assert.match(renderHtml(demo), /2 routes need attention/);
+  assert.match(renderHtml(demo), /class="route version-mismatch">\s*<details open>/);
+  assert.equal(renderHtml(demo).match(/<details open>/g).length, 1);
+  const healthy = createReport('Healthy CLI', demo.expected, demo.routes.slice(0, 1));
+  assert.match(renderHtml(healthy), /All routes verified/);
+  assert.doesNotMatch(renderHtml(healthy), /<details open>/);
   assert.match(renderBadge(demo), /1\/3 verified/);
   assert.match(renderSummary(demo), /Version mismatch/);
 });

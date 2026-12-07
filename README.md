@@ -2,7 +2,7 @@
 
 **Check what users actually install after you publish a release.**
 
-A release can be on GitHub while the AUR still installs an older build or a downloadable binary fails to launch. InstallProof starts a clean container for each install route, runs the installed executable, and compares the reported version with the release tag.
+InstallProof is a CLI and GitHub Action for release verification. It starts a clean container for each install route, runs the installed executable, and compares its version with the release tag. Each check produces a browser report you can publish alongside your release.
 
 | Install route | Expected | Observed | Result |
 | --- | --- | --- | --- |
