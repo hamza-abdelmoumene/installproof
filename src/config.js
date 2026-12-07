@@ -56,9 +56,9 @@ function parseConfig(data, tag) {
   const routes = data.routes.map((route, index) => {
     const label = 'Route ' + (index + 1);
     exactKeys(route, ['id', 'kind', 'source', 'command', 'versionArgs', 'versionPattern',
-      'timeoutSeconds', 'sha256'], label);
+      'versionStream', 'timeoutSeconds', 'sha256', 'archiveMember'], label);
     const { id, kind, command, versionArgs = ['--version'], versionPattern = DEFAULT_PATTERN,
-      sha256 = '' } = route;
+      versionStream = 'stdout', sha256 = '', archiveMember = '' } = route;
     let { source } = route;
     if (typeof id !== 'string' || !ROUTE_ID.test(id) || /\s/.test(id) || ids.has(id)) {
       fail(label + ': id must be a unique lowercase slug.');
@@ -86,6 +86,9 @@ function parseConfig(data, tag) {
         versionArgs.some(arg => typeof arg !== 'string' || !arg || arg.length > 256 || /\p{C}/u.test(arg))) {
       fail(label + ': versionArgs must be an array of up to 12 printable strings.');
     }
+    if (versionStream !== 'stdout' && versionStream !== 'stderr') {
+      fail(label + ': versionStream must be stdout or stderr.');
+    }
     if (typeof versionPattern !== 'string' || versionPattern.length > 250 ||
         !versionPattern.includes('(?<version>')) {
       fail(label + ': versionPattern needs a named capture group (?<version>...).');
@@ -105,7 +108,17 @@ function parseConfig(data, tag) {
          sha256.length !== 64)) {
       fail(label + ': sha256 must be a 64-character hexadecimal digest on a binary route.');
     }
-    return { id, kind, source, command, versionArgs, versionRegex, timeoutSeconds, sha256 };
+    if (Object.hasOwn(route, 'archiveMember') &&
+        (kind !== 'binary' || typeof archiveMember !== 'string' || archiveMember.length > 256 ||
+         !source.endsWith('.tar.gz') ||
+         !archiveMember.replace(/^\.\//, '').split('/').every(part => TOKEN.test(part) && !/\s/.test(part)))) {
+      fail(label + ': archiveMember must name a relative file in a .tar.gz download.');
+    }
+    if (kind === 'binary' && source.endsWith('.tar.gz') && !archiveMember) {
+      fail(label + ': specify archiveMember for a .tar.gz download.');
+    }
+    return { id, kind, source, command, versionArgs, versionRegex, versionStream,
+      timeoutSeconds, sha256, archiveMember };
   });
   return { project: data.project.trim(), routes };
 }

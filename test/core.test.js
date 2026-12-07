@@ -25,6 +25,26 @@ test('configuration expands the release tag and defaults to an exact command arr
   }]).routes[0];
   assert.match(parsed.source, /\/v1\.4\.0\/example$/);
   assert.deepEqual(parsed.versionArgs, ['--version']);
+  assert.equal(parsed.versionStream, 'stdout');
+});
+
+test('binary routes can extract one explicitly named file from a release archive', () => {
+  const route = {
+    id: 'binary', kind: 'binary', command: 'example',
+    source: 'https://example.com/{tag}/example.tar.gz',
+    archiveMember: './example-linux/example',
+    versionStream: 'stderr',
+  };
+  const parsed = config([route]).routes[0];
+  assert.equal(parsed.archiveMember, './example-linux/example');
+  assert.equal(parsed.versionStream, 'stderr');
+  for (const name of ['/absolute', '../example', 'bin/../example', 'bin/*', '']) {
+    assert.throws(() => config([{ ...route, archiveMember: name }]), /archiveMember/);
+  }
+  assert.throws(() => config([{ ...route, source: 'https://example.com/example.zip' }]), /archiveMember/);
+  assert.throws(() => config([{ ...route, versionStream: 'combined' }]), /versionStream/);
+  const { archiveMember, ...missingMember } = route;
+  assert.throws(() => config([missingMember]), /specify archiveMember/);
 });
 
 test('configuration rejects unsafe or ambiguous route definitions', () => {
@@ -59,6 +79,9 @@ test('installer, missing command, failed probe, timeout, and Docker errors have 
   assert.equal(probe(route, '', { code: 21 })[0], 'probe-failed');
   assert.match(probe(route, '', { code: 21 })[1], /provide/);
   assert.match(probe(route, '', { code: 22 })[1], /exited/);
+  assert.equal(probe(route, '', { code: 23 })[0], 'runner-error');
+  assert.match(probe(route, '', { code: 24 })[1], /SHA-256/);
+  assert.match(probe(route, '', { code: 25 })[1], /archive member/);
   assert.equal(probe(route, '', { code: 125 })[0], 'runner-error');
   assert.equal(probe(route, '', { timedOut: true })[0], 'timed-out');
   assert.equal(probe(route, '', { truncated: true })[0], 'probe-failed');
@@ -68,7 +91,9 @@ test('installer, missing command, failed probe, timeout, and Docker errors have 
 test('the Docker command supplies inputs as arguments and does not bind host paths', () => {
   const route = config([pipx({ versionArgs: ['literal arg', '$(printf hello)'] })]).routes[0];
   const args = dockerArgs(route, 'test-container', 'probe-script');
-  assert.deepEqual(args.slice(-6), ['pipx', 'example-cli', 'example', '', 'literal arg', '$(printf hello)']);
+  assert.deepEqual(args.slice(-8), [
+    'pipx', 'example-cli', 'example', '', 'stdout', '', 'literal arg', '$(printf hello)',
+  ]);
   assert.ok(args.includes('no-new-privileges:true'));
   assert.ok(!args.includes('--mount') && !args.includes('--volume') && !args.includes('--env'));
 });
@@ -80,6 +105,8 @@ test('public reports escape HTML and distinguish illustrative data', () => {
   assert.match(html, /&lt;script&gt;project/);
   assert.doesNotMatch(html, /<script>/);
   assert.match(renderHtml(demo), /Illustrative data/);
+  assert.match(renderHtml(demo), /aria-labelledby="routes-heading"/);
+  assert.match(renderHtml(demo), /Check environment: Linux x86-64/);
   assert.match(renderBadge(demo), /1\/3 verified/);
   assert.match(renderSummary(demo), /Version mismatch/);
 });

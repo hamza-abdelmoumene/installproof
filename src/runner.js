@@ -9,9 +9,12 @@ const { CHANNELS, VERSION } = require('./config');
 const OUTPUT_LIMIT = 4096;
 const LOG_LIMIT = 8192;
 const FAILURE = {
-  20: ['install-failed', 'The installation step failed.'],
+  20: ['install-failed', 'The package could not be installed or downloaded.'],
   21: ['probe-failed', 'The package did not provide the configured executable.'],
   22: ['probe-failed', 'The version command exited unsuccessfully.'],
+  23: ['runner-error', 'The clean environment could not be prepared.'],
+  24: ['install-failed', 'The download did not match the configured SHA-256 digest.'],
+  25: ['install-failed', 'The archive member could not be extracted as a nonempty file.'],
 };
 
 function checkDocker() {
@@ -48,7 +51,7 @@ function dockerArgs(route, name, script) {
     'run', '--rm', '--init', '--name', name, '--platform', 'linux/amd64',
     '--memory', '4g', '--pids-limit', '512', ...limits, CHANNELS[route.kind].image,
     '/bin/bash', '-c', script, 'installproof', route.kind, route.source, route.command,
-    route.sha256, ...route.versionArgs,
+    route.sha256, route.versionStream, route.archiveMember, ...route.versionArgs,
   ];
 }
 

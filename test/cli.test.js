@@ -18,10 +18,12 @@ function setup(context) {
   writeFileSync(join(bin, 'docker'), [
     '#!/usr/bin/env bash',
     'case "$1" in',
-    '  info|rm) exit 0 ;;',
+    '  info) exit 0 ;;',
+    "  rm) printf '%s\\n' \"$3\" >> docker-cleanup; exit 0 ;;",
     '  run)',
     '    while [[ "$1" != -c ]]; do shift; done',
     '    shift 3',
+    '    if [[ "$2" == slow-package ]]; then exec sleep 20; fi',
     '    case "$1" in',
     "      pipx) printf 'example 1.4.0\\n' ;;",
     "      aur) printf 'example 1.3.2\\n' ;;",
@@ -88,4 +90,17 @@ test('check returns zero and replaces the report on a subsequent passing check',
   const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'));
   assert.equal(report.demo, false);
   assert.equal(report.conclusion, 'pass');
+});
+
+test('a timed-out container is removed and the other routes still run', context => {
+  const { exec, output, writeConfig } = setup(context);
+  writeConfig([
+    { ...pypi, id: 'slow', source: 'slow-package', timeoutSeconds: 1 },
+    pypi,
+  ]);
+  const result = exec('check', '--expected', 'v1.4.0', '--output', output);
+  assert.equal(result.status, 1, result.stderr);
+  const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'));
+  assert.deepEqual(report.routes.map(route => route.status), ['timed-out', 'passed']);
+  assert.match(readFileSync(join(output, '..', 'docker-cleanup'), 'utf8'), /^installproof-[0-9a-f-]+\n$/);
 });

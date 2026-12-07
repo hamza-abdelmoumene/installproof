@@ -37,23 +37,37 @@ Check the actual download location in each route. The pipx and AUR routes instal
 | --- | --- | --- |
 | `pipx` | Public PyPI distribution name | Ubuntu 24.04, using pipx |
 | `aur` | Public AUR package base | Arch Linux, using makepkg and pacman |
-| `binary` | Public HTTPS URL to a raw Linux amd64 executable | Ubuntu 24.04 |
+| `binary` | Public HTTPS URL to a raw Linux amd64 executable or a `.tar.gz` containing one | Ubuntu 24.04 |
 
-AUR packages can use dependencies available from Arch's official repositories. Extra AUR dependencies, interactive installers, private registries, archives, and GUI workflows are outside this release's scope.
+AUR packages can use dependencies available from Arch's official repositories. Release archives use an explicitly selected member. This release supports public, non-interactive CLI installers.
 
 ### Route settings
 
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `id`, `kind` | Yes | Unique route identifier and channel from the list above. |
-| `source` | Yes | Package name or raw binary URL. |
+| `source` | Yes | Package name or release asset URL. |
 | `command` | Yes | Bare executable name provided by the package. |
 | `versionArgs` | No | Arguments to pass to the executable. Defaults to `["--version"]`. |
-| `versionPattern` | No | JavaScript regex matched against trimmed stdout. Include a named capture `(?<version>...)`. Defaults to a version alone or a one-line name followed by the version. |
+| `versionStream` | No | Stream for version output. Defaults to `stdout`. Set `stderr` for CLIs that print their version there. |
+| `versionPattern` | No | JavaScript regex matched against the complete trimmed version output. Include a named capture `(?<version>...)`. Defaults to a version alone or a one-line name followed by the version. |
 | `timeoutSeconds` | No | Time budget per route, including the container startup. Defaults to 360, or 900 for AUR builds. |
-| `sha256` | No | Optional 64-character digest for a fixed binary URL. A digest mismatch fails installation. |
+| `sha256` | No | 64-character digest of the downloaded asset. A digest mismatch fails installation. |
+| `archiveMember` | For `.tar.gz` | The literal member path listed by `tar -tzf`. InstallProof streams only that member into the executable file. |
 
 Exit code `0` means every route verified. Code `1` means at least one route failed and a report was written. Code `2` indicates invalid configuration or a setup error. Pass `--verbose` to inspect the end of each installer log locally. Public reports contain the parsed version and an outcome description, with raw installer logs excluded.
+
+For a compressed GitHub release, use a route like this:
+
+~~~json
+{
+  "id": "linux",
+  "kind": "binary",
+  "source": "https://github.com/OWNER/REPO/releases/download/{tag}/your-cli-linux-amd64.tar.gz",
+  "archiveMember": "bin/your-cli",
+  "command": "your-cli"
+}
+~~~
 
 ## Run on GitHub Actions
 

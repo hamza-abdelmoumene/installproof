@@ -1,6 +1,6 @@
 'use strict';
 
-const { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const { CHANNELS } = require('./config');
 
@@ -22,53 +22,52 @@ function createReport(project, expected, routes, { demo = false, now = new Date(
   };
 }
 
+function renderRoute(route) {
+  const observed = route.observed ? '<code>' + escape(route.observed) + '</code>' : 'Unavailable';
+  return [
+    '<li class="route ' + escape(route.status) + '">',
+    '  <div><p class="route-id">' + escape(route.id) + '</p><small>' + CHANNELS[route.kind].label + '</small></div>',
+    '  <div><small class="meta-label">Version observed</small><p class="version">' + observed + '</p></div>',
+    '  <div class="outcome"><span class="result-label">' + LABELS[route.status] + '</span>',
+    '  <small class="detail">' + escape(route.detail) + ' <span>Checked in ' + route.seconds + ' s.</span></small></div>',
+    '</li>',
+  ].join('\n');
+}
+
 function renderHtml(report) {
   const project = escape(report.project);
-  const resultRows = report.routes.map(route => [
-    '<tr><th scope="row">' + escape(route.id) + '<small>' + CHANNELS[route.kind].label + '</small></th>',
-    '<td>' + (route.observed ? '<code>' + escape(route.observed) + '</code>' : 'Unavailable') + '</td>',
-    '<td><span class="status ' + escape(route.status) + '">' + LABELS[route.status] + '</span>',
-    '<small>' + escape(route.detail) + '</small></td><td class="time">' + route.seconds + ' s</td></tr>',
-  ].join('')).join('\n');
   const time = report.checkedAt.slice(0, 16).replace('T', ' ') + ' UTC';
+  const totals = report.passed + ' of ' + report.routes.length;
+  const stylesheet = readFileSync(join(__dirname, 'report.css'), 'utf8');
   return [
-    '<!doctype html><html lang="en"><head><meta charset="utf-8">',
+    '<!doctype html>',
+    '<html lang="en"><head>',
+    '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="color-scheme" content="light dark">',
     '<title>' + project + ' | InstallProof</title>',
-    '<style>',
-    ':root{color-scheme:light dark;font-family:system-ui,sans-serif;--bg:#edf1f7;--panel:#fff;--ink:#172338;',
-    '--muted:#485b74;--line:#d8e1ee;--accent:#245aa3;--ok:#105732;--ok-bg:#e3f4e8;',
-    '--warn:#813702;--warn-bg:#fff0d8;--fail:#912b36;--fail-bg:#fcebed}',
-    '@media(prefers-color-scheme:dark){:root{--bg:#101725;--panel:#182338;--ink:#f3f7ff;',
-    '--muted:#afc0d9;--line:#33435b;--accent:#a9ceff;--ok:#9df4b9;--ok-bg:#143627;',
-    '--warn:#ffcf91;--warn-bg:#3c2c17;--fail:#ffaab3;--fail-bg:#442733}}',
-    'body{margin:0;background:var(--bg);color:var(--ink)}',
-    'main{width:min(56rem,calc(100% - 2rem));margin:clamp(2rem,7vw,6rem) auto}',
-    'h1{margin:.25rem 0 1.1rem;line-height:1.08;font-size:clamp(2.2rem,7vw,4.3rem);overflow-wrap:anywhere}',
-    'header{margin-bottom:1.6rem}.brand,thead{font-size:.8rem;font-weight:700;letter-spacing:.06em}',
-    'dl{display:flex;flex-wrap:wrap;gap:1rem 2rem;margin:0}dt,small,footer,thead{color:var(--muted)}',
-    'dt{font-size:.84rem}dd{margin:.25rem 0 0;font-weight:650}code{overflow-wrap:anywhere}',
-    '.panel{border:1px solid var(--line);border-radius:.65rem;background:var(--panel);overflow-x:auto}',
-    'table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:1rem;vertical-align:top}',
-    'tr+tr,tbody{border-top:1px solid var(--line)}small{display:block;font-weight:450;margin-top:.35rem}',
-    '.status,.sample{display:inline-block;padding:.25rem .5rem;border-radius:.35rem;font-size:.84rem;',
-    'font-weight:650;color:var(--fail);background:var(--fail-bg)}',
-    '.passed{color:var(--ok);background:var(--ok-bg)}.version-mismatch,.sample{color:var(--warn);background:var(--warn-bg)}',
-    '.sample{margin:0 0 1rem}.time{white-space:nowrap;font-variant-numeric:tabular-nums}',
-    'footer{display:flex;flex-wrap:wrap;gap:1rem;margin-top:1rem;font-size:.9rem}a{color:var(--accent)}',
-    '@media(max-width:38rem){th,td{padding:.7rem}.time,thead th:last-child{display:none}}',
-    '</style></head><body><main>',
-    '<header><span class="brand">InstallProof</span><h1>' + project + '</h1><dl>',
-    '<div><dt>Expected release</dt><dd><code>' + escape(report.expected) + '</code></dd></div>',
-    '<div><dt>Routes verified</dt><dd>' + report.passed + '/' + report.routes.length + '</dd></div>',
-    '<div><dt>Checked at</dt><dd><time datetime="' + escape(report.checkedAt) + '">' + time + '</time></dd></div>',
-    '</dl></header>',
+    '<style>\n' + stylesheet + '</style>',
+    '</head><body><main>',
+    '<header>',
+    '<div><p class="brand">InstallProof</p><h1>' + project + '</h1></div>',
+    '<dl class="facts">',
+    '  <div class="fact"><dt>Expected release</dt><dd><code>' + escape(report.expected) + '</code></dd></div>',
+    '  <div class="fact"><dt>Routes verified</dt><dd>' + totals + '</dd></div>',
+    '  <div class="fact"><dt>Last checked</dt><dd><time datetime="' + escape(report.checkedAt) + '">' + time + '</time></dd></div>',
+    '</dl>',
+    '</header>',
+    '<section aria-labelledby="routes-heading">',
+    '<div class="content-heading"><h2 id="routes-heading">Install routes</h2>',
     report.demo ? '<p class="sample">Illustrative data</p>' : '',
-    '<div class="panel" tabindex="0" role="region" aria-label="Install routes"><table><thead><tr>',
-    '<th scope="col">Route</th><th scope="col">Observed</th><th scope="col">Result</th>',
-    '<th scope="col">Duration</th></tr></thead><tbody>' + resultRows + '</tbody></table></div>',
-    '<footer><a href="report.json">Report JSON</a><a href="badge.svg">Status badge</a></footer>',
+    '</div>',
+    '<ul class="routes">',
+    ...report.routes.map(renderRoute),
+    '</ul>',
+    '</section>',
+    '<footer class="footer">',
+    '<p>Check environment: Linux x86-64</p>',
+    '<ul><li><a href="report.json">Report JSON</a></li><li><a href="badge.svg">Status badge</a></li></ul>',
+    '</footer>',
     '</main></body></html>\n',
   ].join('\n');
 }
