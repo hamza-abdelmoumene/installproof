@@ -1,0 +1,26 @@
+{
+  "name": "installproof",
+  "version": "0.1.0",
+  "description": "Verify published CLI installs in disposable containers.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "installproof": "src/cli.js"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "github-actions",
+    "release",
+    "install",
+    "smoke-test",
+    "pipx",
+    "aur"
+  ]
+}
