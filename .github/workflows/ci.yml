@@ -1,0 +1,60 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Check published Ruff and shfmt installations with real Docker containers
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - run: bash -n src/probe.sh
+      - run: npm pack --dry-run
+      - run: node src/cli.js validate --config examples/installproof.json --expected v1.4.0
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Verify the current Ruff package from PyPI
+        shell: bash
+        run: |
+          version=$(curl --fail --silent --show-error https://pypi.org/pypi/ruff/json | jq -er .info.version)
+          printf '%s\n' '{"project":"Ruff","routes":[{"id":"pypi","kind":"pipx","source":"ruff","command":"ruff"}]}' > "$RUNNER_TEMP/pypi.json"
+          node src/cli.js check --config "$RUNNER_TEMP/pypi.json" --expected "$version" --output live-report/pypi --verbose
+      - name: Verify a shfmt binary from GitHub Releases
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/binary.json" <<'JSON'
+          {"project":"shfmt","routes":[{"id":"linux","kind":"binary","source":"https://github.com/mvdan/sh/releases/download/{tag}/shfmt_{tag}_linux_amd64","command":"shfmt"}]}
+          JSON
+          node src/cli.js check --config "$RUNNER_TEMP/binary.json" --expected v3.10.0 --output live-report/binary --verbose
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-install-reports
+          path: live-report
+          if-no-files-found: warn
