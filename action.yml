@@ -1,0 +1,55 @@
+name: InstallProof
+description: Verify the version users get from every published CLI install route.
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  expected:
+    description: Expected release version or Git tag.
+    required: true
+  config:
+    description: Configuration file relative to the repository checkout.
+    default: installproof.json
+  fail-on-error:
+    description: Fail the step when any install route does not verify.
+    default: 'true'
+outputs:
+  report-dir:
+    description: Absolute path to the generated report directory.
+    value: ${{ steps.check.outputs.report-dir }}
+  conclusion:
+    description: pass if all configured routes verified, otherwise fail.
+    value: ${{ steps.check.outputs.conclusion }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      name: Verify install routes
+      shell: bash
+      env:
+        INSTALLPROOF_ACTION_PATH: ${{ github.action_path }}
+        INSTALLPROOF_EXPECTED: ${{ inputs.expected }}
+        INSTALLPROOF_CONFIG: ${{ inputs.config }}
+        INSTALLPROOF_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+      run: |
+        if [[ "$INSTALLPROOF_FAIL_ON_ERROR" != true && "$INSTALLPROOF_FAIL_ON_ERROR" != false ]]; then
+          echo "InstallProof fail-on-error must be true or false." >&2
+          exit 2
+        fi
+        report_dir=$(mktemp -d "$RUNNER_TEMP/installproof.XXXXXXXX")
+        status=0
+        node "$INSTALLPROOF_ACTION_PATH/src/cli.js" check \
+          --expected "$INSTALLPROOF_EXPECTED" --config "$INSTALLPROOF_CONFIG" \
+          --output "$report_dir" || status=$?
+        if (( status > 1 )); then
+          exit "$status"
+        fi
+        conclusion=pass
+        if (( status != 0 )); then
+          conclusion=fail
+        fi
+        printf 'report-dir=%s\nconclusion=%s\n' "$report_dir" "$conclusion" >> "$GITHUB_OUTPUT"
+        cat "$report_dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        if [[ "$INSTALLPROOF_FAIL_ON_ERROR" == true ]]; then
+          exit "$status"
+        fi

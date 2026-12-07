@@ -1,0 +1,23 @@
+{
+  "project": "Example CLI",
+  "routes": [
+    {
+      "id": "pypi",
+      "kind": "pipx",
+      "source": "your-pypi-package",
+      "command": "your-cli"
+    },
+    {
+      "id": "aur",
+      "kind": "aur",
+      "source": "your-aur-package",
+      "command": "your-cli"
+    },
+    {
+      "id": "linux-binary",
+      "kind": "binary",
+      "source": "https://github.com/OWNER/REPO/releases/download/{tag}/your-cli-linux-amd64",
+      "command": "your-cli"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+name: Verify published installs
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  schedule:
+    - cron: '24 5 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: installproof-release-watch
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      conclusion: ${{ steps.installproof.outputs.conclusion }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - id: latest
+        name: Determine the latest stable GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ ! "$tag" =~ ^v?[0-9][0-9A-Za-z.+_-]{0,127}$ ]]; then
+            echo "The latest release has an unsupported tag." >&2
+            exit 2
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - id: installproof
+        uses: OWNER/installproof@v0.1.0
+        with:
+          expected: ${{ steps.latest.outputs.tag }}
+          fail-on-error: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installproof-report
+          path: ${{ steps.installproof.outputs.report-dir }}
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ steps.installproof.outputs.report-dir }}
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+  verdict:
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail when a route did not verify
+        shell: bash
+        env:
+          INSTALLPROOF_CONCLUSION: ${{ needs.check.outputs.conclusion }}
+        run: test "$INSTALLPROOF_CONCLUSION" = pass
