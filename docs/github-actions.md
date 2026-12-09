@@ -14,7 +14,7 @@ The action requires a Linux runner with Node.js 22 or later and a Docker daemon.
 | **config** | **installproof.json** | Config path relative to the checkout. |
 | **fail-on-error** | **true** | Fails the check step when a completed report contains failed routes. Set to **false** to publish the report before setting the job verdict. |
 
-The action exposes **report-dir** and **conclusion** after a report is written. The conclusion is **pass** or **fail**. The workflow should retain reports when a route fails. Use an artifact step with **always()** and skip upload when **report-dir** is empty.
+The action exposes **report-dir** and **conclusion** after a report is written. The conclusion is **pass** or **fail**. The workflow should retain reports when a route fails. Use an artifact step with **always()** and a reason to skip upload when **report-dir** is empty.
 
 ### Run after automated publishing
 
