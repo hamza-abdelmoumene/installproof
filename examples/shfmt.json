@@ -1,0 +1,11 @@
+{
+  "project": "shfmt",
+  "routes": [
+    {
+      "id": "linux-amd64",
+      "kind": "binary",
+      "source": "https://github.com/mvdan/sh/releases/download/{tag}/shfmt_{tag}_linux_amd64",
+      "command": "shfmt"
+    }
+  ]
+}
