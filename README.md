@@ -69,7 +69,7 @@ CI runs the local test suite on Node.js 22 and 24. It also offers a manual live 
 
 ### AI-assisted development
 
-InstallProof was built from scratch with Codex using an AI-assisted workflow commonly called *vibe coding*. Codex generated the implementation, tests, and documentation under maintainer direction. The source and automated checks are available for review.
+InstallProof was coded with help from Codex, an AI coding assistant. Codex also assisted with tests and documentation under maintainer direction.
 
 ## License
 
