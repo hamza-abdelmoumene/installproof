@@ -37,7 +37,7 @@ jobs:
           fi
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - id: installproof
-        uses: OWNER/installproof@v0.1.0
+        uses: hamza-abdelmoumene/installproof@5da9f210995f36144f323411f95b948485183c06
         with:
           expected: ${{ steps.latest.outputs.tag }}
           fail-on-error: 'false'
