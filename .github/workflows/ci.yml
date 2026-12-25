@@ -15,27 +15,52 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        node: [22, 24]
+        node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
       - run: bash -n src/probe.sh
       - run: npm pack --dry-run
       - run: node src/cli.js validate --config examples/installproof.json --expected v1.4.0
+      - name: The workflow example matches what init writes
+        run: diff <(sed "s/{{version}}/v$(node -p 'require("./package.json").version')/" src/workflow.yml) examples/verify-release.yml
+  action:
+    # The action itself, end to end, on a small published binary.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: check
+        uses: ./
+        with:
+          expected: v3.10.0
+          config: examples/shfmt.json
+          wait: 2m
+      - name: Outputs and files are in place
+        shell: bash
+        env:
+          REPORT: ${{ steps.check.outputs.report-dir }}
+          CONCLUSION: ${{ steps.check.outputs.conclusion }}
+          EXPECTED: ${{ steps.check.outputs.expected }}
+        run: |
+          test "$CONCLUSION" = pass && test "$EXPECTED" = v3.10.0
+          test -s "$REPORT/index.html" && test -s "$REPORT/junit.xml" && test -s "$REPORT/history.json"
   live:
     if: github.event_name == 'workflow_dispatch' && inputs.live
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Verify the current Ruff package from PyPI
@@ -52,7 +77,7 @@ jobs:
           {"project":"shfmt","routes":[{"id":"linux","kind":"binary","source":"https://github.com/mvdan/sh/releases/download/{tag}/shfmt_{tag}_linux_amd64","command":"shfmt"}]}
           JSON
           node src/cli.js check --config "$RUNNER_TEMP/binary.json" --expected v3.10.0 --output live-report/binary --verbose
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: live-install-reports

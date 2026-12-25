@@ -13,40 +13,31 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 60
     outputs:
       conclusion: ${{ steps.installproof.outputs.conclusion }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - id: latest
-        name: Determine the latest stable GitHub release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          if [[ ! "$tag" =~ ^v?[0-9][0-9A-Za-z.+_-]{0,127}$ ]]; then
-            echo "The latest release has an unsupported tag." >&2
-            exit 2
-          fi
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - id: installproof
-        uses: hamza-abdelmoumene/installproof@5da9f210995f36144f323411f95b948485183c06
+        uses: hamza-abdelmoumene/installproof@v0.2.0
         with:
-          expected: ${{ steps.latest.outputs.tag }}
+          wait: ${{ github.event_name == 'release' && '20m' || '0s' }}
+          jobs: '2'
+          # The page published last time remembers how the earlier checks went.
+          history: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/history.json
           fail-on-error: 'false'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installproof-report
           path: ${{ steps.installproof.outputs.report-dir }}
           if-no-files-found: error
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: ${{ steps.installproof.outputs.report-dir }}
   publish:
@@ -60,7 +51,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
   verdict:
     needs: [check, publish]
     runs-on: ubuntu-24.04
