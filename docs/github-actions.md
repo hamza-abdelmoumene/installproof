@@ -2,19 +2,22 @@
 
 ## Verify an installation
 
-1. Commit **installproof.json** to the project you want to verify.
-2. Copy [examples/verify-release.yml](../examples/verify-release.yml) into that project's **.github/workflows/** directory.
+1. Run **installproof init --workflow** in the project you want to verify and commit both files it writes. To do it by hand, commit an **installproof.json** and copy [examples/verify-release.yml](../examples/verify-release.yml) into **.github/workflows/**.
+2. If another workflow publishes your releases, uncomment the **workflow_run** trigger and name that workflow.
 3. Use **Actions → Verify published installs → Run workflow** and enter a tag that already has public packages. Review the job summary and download the **installproof-report** artifact.
 
-The action requires a Linux runner with Node.js 22 or later and a Docker daemon. The example pins InstallProof to a published commit. Update that pin deliberately when moving to another revision.
+The action requires a Linux runner with Node.js 22 or later and a Docker daemon. The example uses a release tag. To rule out a tag being moved, pin the action to the commit you reviewed instead.
 
 | Action input | Default | Behavior |
 | --- | --- | --- |
-| **expected** | Required | Release version or Git tag to check. |
+| **expected** | See right | Release version or Git tag to check. Defaults to the release or tag that triggered the workflow, then to the latest GitHub release. |
 | **config** | **installproof.json** | Config path relative to the checkout. |
+| **wait** | **0s** | How long to keep rechecking routes that have not caught up, such as **20m**. |
+| **jobs** | **1** | Routes to check at once. |
+| **history** | None | An earlier **history.json** to extend, as a file or HTTPS URL. |
 | **fail-on-error** | **true** | Fails the check step when a completed report contains failed routes. Set to **false** to publish the report before setting the job verdict. |
 
-The action exposes **report-dir** and **conclusion** after a report is written. The conclusion is **pass** or **fail**. The workflow should retain reports when a route fails. Use an artifact step with **always()** and a reason to skip upload when **report-dir** is empty.
+The action exposes **report-dir**, **conclusion**, and **expected** after a report is written. The conclusion is **pass** or **fail**. The workflow should retain reports when a route fails. Use an artifact step with **always()** and a reason to skip upload when **report-dir** is empty.
 
 ### Run after automated publishing
 
@@ -34,6 +37,8 @@ AUR and other distribution channels can update independently of GitHub Releases.
 ~~~markdown
 [![InstallProof](https://YOUR-OWNER.github.io/YOUR-PROJECT/badge.svg)](https://YOUR-OWNER.github.io/YOUR-PROJECT/)
 ~~~
+
+The workflow reads **history.json** back from the published page before each check, so the page shows the last 30 checks of every route with no database behind it.
 
 For a repository with an existing Pages site, integrate the report into that site's build under a subdirectory and update the badge URL. The standalone workflow deploys its report at the site root.
 
