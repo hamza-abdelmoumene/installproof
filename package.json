@@ -1,8 +1,13 @@
 {
   "name": "installproof",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Verify published CLI installs in disposable containers.",
   "license": "MIT",
+  "homepage": "https://github.com/hamza-abdelmoumene/installproof",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hamza-abdelmoumene/installproof.git"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -21,6 +26,9 @@
     "install",
     "smoke-test",
     "pipx",
+    "npm",
+    "cargo",
+    "appimage",
     "aur"
   ]
 }

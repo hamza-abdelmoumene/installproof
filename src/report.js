@@ -3,6 +3,7 @@
 const { mkdirSync, mkdtempSync, readFileSync, writeFileSync, renameSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const { CHANNELS } = require('./config');
+const { appendHistory } = require('./history');
 
 const LABELS = {
   passed: 'Passed', 'version-mismatch': 'Version mismatch', 'install-failed': 'Install failed',
@@ -14,12 +15,44 @@ function escape(value) {
   return value.replace(/[&<>"']/g, character => ESCAPES[character]);
 }
 
-function createReport(project, expected, routes, { demo = false, now = new Date() } = {}) {
+function createReport(project, expected, routes, { demo = false, now = new Date(), history = [] } = {}) {
   const passed = routes.filter(route => route.status === 'passed').length;
-  return {
+  const report = {
     schemaVersion: 1, project, expected, checkedAt: now.toISOString(), demo,
     conclusion: passed === routes.length ? 'pass' : 'fail', passed, routes,
   };
+  // Not part of report.json: it is written to its own history.json.
+  Object.defineProperty(report, 'history', { value: appendHistory(history, report) });
+  return report;
+}
+
+function plural(count, word) {
+  return count + ' ' + word + (count === 1 ? '' : 's');
+}
+
+const STRIP = 30;
+
+// One cell per recent check, oldest first, for each route in this report.
+function renderHistory(report) {
+  const checks = report.history.slice(-STRIP);
+  if (checks.length < 2) return [];
+  const rows = report.routes.map(route => {
+    const seen = checks.filter(check => check.routes[route.id]);
+    const passed = seen.filter(check => check.routes[route.id] === 'passed').length;
+    const cells = checks.map(check => {
+      const status = check.routes[route.id];
+      const label = check.checkedAt.slice(0, 10) + ', ' + check.expected + ': ' + (LABELS[status] || 'Not checked');
+      return '<span class="' + (status || 'absent') + '" title="' + escape(label) + '"></span>';
+    });
+    return '<li><span class="route-id">' + escape(route.id) + '</span><span class="strip" aria-hidden="true">' +
+      cells.join('') + '</span><span class="tally">' + passed + ' of ' + seen.length + ' verified</span></li>';
+  });
+  return [
+    '<section class="history" aria-labelledby="history-heading">',
+    '  <h2 id="history-heading">Last ' + plural(checks.length, 'check') + '</h2>',
+    '  <ul>', ...rows, '  </ul>',
+    '</section>',
+  ];
 }
 
 function formatSeconds(seconds) {
@@ -45,7 +78,7 @@ function renderRoute(route, expanded) {
     '  </summary>',
     '  <div class="route-detail">',
     '    <span class="eyebrow">Check detail</span>',
-    '    <p>' + escape(route.detail) + '</p>',
+    '    <p>' + escape(route.detail) + (route.attempts > 1 ? ' Took ' + route.attempts + ' attempts.' : '') + '</p>',
     '  </div>',
     '</details>',
     '</li>',
@@ -65,7 +98,9 @@ function renderHtml(report) {
     '<html lang="en"><head>',
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="theme-color" content="#f4f1ea">',
+    '<meta name="color-scheme" content="light dark">',
+    '<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">',
+    '<meta name="theme-color" content="#161914" media="(prefers-color-scheme: dark)">',
     '<title>' + project + ' | InstallProof</title>',
     '<style>\n' + stylesheet + '</style>',
     '</head><body>',
@@ -111,6 +146,7 @@ function renderHtml(report) {
     ...report.routes.map((route, index) => renderRoute(route, index === firstIssue)),
     '  </ul>',
     '</section>',
+    ...renderHistory(report),
     '</main></body></html>\n',
   ].join('\n');
 }
@@ -144,12 +180,36 @@ function renderSummary(report) {
   ].join('\n');
 }
 
+// JUnit XML, which most CI systems turn into a test tab.
+function renderJunit(report) {
+  // XML 1.0 has no way to carry most control characters, escaped or not.
+  const xml = value => escape(value.replace(/[^\P{C}\n\t]/gu, '?'));
+  const total = report.routes.reduce((sum, route) => sum + route.seconds, 0);
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<testsuite name="' + xml('InstallProof ' + report.project + ' ' + report.expected) + '" tests="' +
+      report.routes.length + '" failures="' + (report.routes.length - report.passed) + '" time="' +
+      total.toFixed(2) + '" timestamp="' + report.checkedAt.slice(0, 19) + '">',
+    ...report.routes.map(route => {
+      const open = '  <testcase classname="' + route.kind + '" name="' + route.id + '" time="' +
+        route.seconds.toFixed(2) + '"';
+      if (route.status === 'passed') return open + '/>';
+      const message = LABELS[route.status] + '. Expected ' + report.expected + ', observed ' +
+        (route.observed || 'nothing') + '. ' + route.detail;
+      return open + '>\n    <failure type="' + route.status + '" message="' + xml(message) + '"/>\n  </testcase>';
+    }),
+    '</testsuite>\n',
+  ].join('\n');
+}
+
 function writeReport(directory, report) {
   const output = {
     'report.json': JSON.stringify(report, null, 2) + '\n',
     'index.html': renderHtml(report),
     'badge.svg': renderBadge(report),
     'summary.md': renderSummary(report),
+    'junit.xml': renderJunit(report),
+    'history.json': JSON.stringify({ checks: report.history }, null, 2) + '\n',
   };
   mkdirSync(directory, { recursive: true });
   const staging = mkdtempSync(join(directory, '.installproof-'));
@@ -162,14 +222,22 @@ function writeReport(directory, report) {
 }
 
 function demoReport() {
-  return createReport('Example CLI', 'v1.4.0', [
+  const routes = [
     { id: 'pypi', kind: 'pipx', observed: '1.4.0', status: 'passed',
       detail: 'Installed and reported the expected version.', seconds: 8.2 },
     { id: 'aur', kind: 'aur', observed: '1.3.2', status: 'version-mismatch',
       detail: 'Installed and expected versions differ.', seconds: 27.5 },
     { id: 'linux-binary', kind: 'binary', observed: null, status: 'probe-failed',
       detail: 'The version command exited unsuccessfully.', seconds: 3.1 },
-  ], { demo: true });
+  ];
+  const now = new Date();
+  const history = Array.from({ length: 23 }, (_, index) => ({
+    checkedAt: new Date(now - (23 - index) * 86_400_000).toISOString(),
+    expected: index < 9 ? 'v1.3.1' : index < 22 ? 'v1.3.2' : 'v1.4.0',
+    routes: { pypi: 'passed', aur: index === 9 || index === 10 || index === 22 ? 'version-mismatch' : 'passed',
+      'linux-binary': index === 15 ? 'timed-out' : index === 22 ? 'probe-failed' : 'passed' },
+  }));
+  return createReport('Example CLI', 'v1.4.0', routes, { demo: true, now, history });
 }
 
-module.exports = { createReport, demoReport, renderBadge, renderHtml, renderSummary, writeReport };
+module.exports = { createReport, demoReport, renderBadge, renderHtml, renderJunit, renderSummary, writeReport };

@@ -5,15 +5,27 @@ branding:
   color: blue
 inputs:
   expected:
-    description: Expected release version or Git tag.
-    required: true
+    description: Expected release version or Git tag. Defaults to the release or tag that triggered the workflow, then to the latest GitHub release.
+    default: ''
   config:
     description: Configuration file relative to the repository checkout.
     default: installproof.json
+  wait:
+    description: How long to keep rechecking routes that have not caught up with the release, such as 20m. Up to 6h.
+    default: 0s
+  jobs:
+    description: Number of routes to check at once.
+    default: '1'
+  history:
+    description: An earlier history.json to add this check to, as a file or an HTTPS URL.
+    default: ''
   fail-on-error:
     description: Fail the step when any install route does not verify.
     default: 'true'
 outputs:
+  expected:
+    description: The version or tag that was checked.
+    value: ${{ steps.check.outputs.expected }}
   report-dir:
     description: Absolute path to the generated report directory.
     value: ${{ steps.check.outputs.report-dir }}
@@ -31,15 +43,35 @@ runs:
         INSTALLPROOF_EXPECTED: ${{ inputs.expected }}
         INSTALLPROOF_CONFIG: ${{ inputs.config }}
         INSTALLPROOF_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        INSTALLPROOF_WAIT: ${{ inputs.wait }}
+        INSTALLPROOF_JOBS: ${{ inputs.jobs }}
+        INSTALLPROOF_HISTORY: ${{ inputs.history }}
+        INSTALLPROOF_RELEASE_TAG: ${{ github.event.release.tag_name }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         if [[ "$INSTALLPROOF_FAIL_ON_ERROR" != true && "$INSTALLPROOF_FAIL_ON_ERROR" != false ]]; then
           echo "InstallProof fail-on-error must be true or false." >&2
           exit 2
         fi
+        expected=$INSTALLPROOF_EXPECTED
+        if [[ -z "$expected" ]]; then
+          expected=$INSTALLPROOF_RELEASE_TAG
+        fi
+        if [[ -z "$expected" && "$GITHUB_REF_TYPE" == tag ]]; then
+          expected=$GITHUB_REF_NAME
+        fi
+        if [[ -z "$expected" ]]; then
+          expected=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+        fi
+        options=()
+        if [[ -n "$INSTALLPROOF_HISTORY" ]]; then
+          options+=(--history "$INSTALLPROOF_HISTORY")
+        fi
         report_dir=$(mktemp -d "$RUNNER_TEMP/installproof.XXXXXXXX")
         status=0
         node "$INSTALLPROOF_ACTION_PATH/src/cli.js" check \
-          --expected "$INSTALLPROOF_EXPECTED" --config "$INSTALLPROOF_CONFIG" \
+          --expected "$expected" --config "$INSTALLPROOF_CONFIG" \
+          --wait "$INSTALLPROOF_WAIT" --jobs "$INSTALLPROOF_JOBS" "${options[@]}" \
           --output "$report_dir" || status=$?
         if (( status > 1 )); then
           exit "$status"
@@ -48,7 +80,7 @@ runs:
         if (( status != 0 )); then
           conclusion=fail
         fi
-        printf 'report-dir=%s\nconclusion=%s\n' "$report_dir" "$conclusion" >> "$GITHUB_OUTPUT"
+        printf 'report-dir=%s\nconclusion=%s\nexpected=%s\n' "$report_dir" "$conclusion" "$expected" >> "$GITHUB_OUTPUT"
         cat "$report_dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
         if [[ "$INSTALLPROOF_FAIL_ON_ERROR" == true ]]; then
           exit "$status"

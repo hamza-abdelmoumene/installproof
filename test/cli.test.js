@@ -19,13 +19,15 @@ function setup(context) {
     '#!/usr/bin/env bash',
     'case "$1" in',
     '  info) exit 0 ;;',
+    '  image|pull) printf "%s\\n" "$1" >> docker-images; [[ $1 == pull ]] ;;',
     "  rm) printf '%s\\n' \"$3\" >> docker-cleanup; exit 0 ;;",
     '  run)',
     '    while [[ "$1" != -c ]]; do shift; done',
     '    shift 3',
     '    if [[ "$2" == slow-package ]]; then exec sleep 20; fi',
     '    case "$1" in',
-    "      pipx) printf 'example 1.4.0\\n' ;;",
+    "      pipx) if [[ \"$2\" == late-package && ! -e published ]]; then touch published; printf 'example 1.3.0\\n'; " +
+      "else printf 'example 1.4.0\\n'; fi ;;",
     "      aur) printf 'example 1.3.2\\n' ;;",
     "      binary) printf 'private diagnostics\\n' >&2; exit 20 ;;",
     '    esac ;;',
@@ -48,7 +50,7 @@ function setup(context) {
   const writeConfig = routes => writeFileSync(join(directory, 'installproof.json'), JSON.stringify({
     project: 'Example CLI', routes,
   }));
-  return { exec, output, writeConfig };
+  return { directory, exec, output, writeConfig };
 }
 
 const pypi = { id: 'pypi', kind: 'pipx', command: 'example', source: 'example-cli' };
@@ -103,4 +105,45 @@ test('a timed-out container is removed and the other routes still run', context 
   const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'));
   assert.deepEqual(report.routes.map(route => route.status), ['timed-out', 'passed']);
   assert.match(readFileSync(join(output, '..', 'docker-cleanup'), 'utf8'), /^installproof-[0-9a-f-]+\n$/);
+});
+
+test('--wait rechecks a route until its registry catches up', context => {
+  const { exec, output, writeConfig } = setup(context);
+  writeConfig([{ ...pypi, id: 'late', source: 'late-package' }, { ...pypi, id: 'ready' }]);
+  const result = exec('check', '--expected', 'v1.4.0', '--output', output, '--wait', '1s');
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'));
+  assert.deepEqual(report.routes.map(route => [route.id, route.attempts]), [['late', 2], ['ready', undefined]]);
+});
+
+test('--only and --jobs choose what runs, and a shared image is fetched once', context => {
+  const { directory, exec, output, writeConfig } = setup(context);
+  writeConfig([pypi, { ...pypi, id: 'other' }, { ...pypi, id: 'third' }]);
+  const run = exec('check', '--expected', 'v1.4.0', '--output', output, '--only', 'third,pypi', '--jobs', '2');
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'));
+  assert.deepEqual(report.routes.map(route => route.id), ['pypi', 'third']);
+  assert.equal(readFileSync(join(directory, 'docker-images'), 'utf8'), 'image\npull\n');
+  assert.match(exec('check', '--expected', 'v1.4.0', '--only', 'nope').stderr, /no route named "nope"/);
+  assert.match(exec('check', '--expected', 'v1.4.0', '--jobs', '0').stderr, /--jobs/);
+});
+
+test('--history carries earlier checks into the new report', context => {
+  const { exec, output, writeConfig } = setup(context);
+  writeConfig([pypi]);
+  const history = join(output, 'history.json');
+  for (let i = 0; i < 2; i++) {
+    const run = exec('check', '--expected', 'v1.4.0', '--output', output, '--history', history);
+    assert.equal(run.status, 0, run.stderr);
+  }
+  assert.equal(JSON.parse(readFileSync(history, 'utf8')).checks.length, 2);
+  assert.match(readFileSync(join(output, 'index.html'), 'utf8'), /Last 2 checks/);
+});
+
+test('a missing tag or config explains what to do', context => {
+  const { exec, writeConfig } = setup(context);
+  assert.match(exec('check', '--expected', 'v1.4.0').stderr, /installproof init/);
+  writeConfig([pypi]);
+  assert.match(exec('check').stderr, /--expected is required/);
+  assert.match(exec('init').stderr, /already exists/);
 });
